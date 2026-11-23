@@ -1,0 +1,191 @@
+\documentclass[10.5pt,a4paper]{article}
+
+\usepackage[margin=2.0cm]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+
+\titleformat{\section}{\normalfont\large}{\thesection}{0.6em}{}
+\titlespacing*{\section}{0pt}{0.8em}{0.3em}
+\setlength{\parskip}{0.3em}
+\setlength{\parindent}{0pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+% Orange bracket = value the team still has to fill in
+\definecolor{fillc}{RGB}{200,90,0}
+\newcommand{\fillin}[1]{{\color{fillc}\small[TO FILL: #1]}}
+\newcommand{\file}[1]{\texttt{#1}}
+
+\begin{document}
+
+\begin{center}
+{\Large Walk or Bus? A 3D Commute Simulator from Bitgaram-dong to KENTECH}\\[0.3em]
+Data Literacy Foundations, Final Project Task 1, Data Exploration and Service Proposal\\[0.2em]
+Team \fillin{team number}. Kim Hyeonho (20260832), \fillin{other members and student IDs}\\[0.2em]
+GitHub repository \fillin{repository URL}
+\end{center}
+
+% ==================================================================
+\section{Candidate dataset comparison}
+
+A graduate student lives in one of five housing complexes in Bitgaram-dong, Naju, and goes to KENTECH Research Building 1 every morning.
+Is it faster to walk or to take the bus, and what happens if the bus is missed?
+To answer this we need the location of every bus stop and information on how often the buses come.
+
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{l Y Y}
+\toprule
+ & A. National bus stop location information & B. TAGO bus arrival information API \\
+\midrule
+Source & Ministry of Land, Infrastructure and Transport, data.go.kr dataset 15067528 & Ministry of Land, Infrastructure and Transport (TAGO), data.go.kr Open API \\
+One record & One bus stop on one side of the road & One predicted bus arrival at one stop at the time of the request \\
+Size and fields & 227,102 rows and 9 columns in our file. Stop number, name, latitude, longitude, collection date, mobile short number, city code, city name, managing BIS & Route, stop and remaining time. Only the current moment is returned \\
+Time coverage & One snapshot, collected on 2026-11-09 & Real time only, no history \\
+Access and terms & CSV download, free, no restriction on use & Free service key, call limits apply \\
+Possible use & Find the stops near each home and near KENTECH, measure walking distance & Measure real bus intervals and waiting times \\
+Limitations & Only systems linked to TAGO. No timetable & We must log the records ourselves for days \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+We selected dataset A for Task 1. It gives complete real records that we can inspect now, and every feature of our service starts from stop locations.
+Dataset B has no past records, so we will start logging it in Task 2.
+As a supporting file we use the KEPCO KDN Gwangju city bus route information (data.go.kr dataset 15038335, 107 routes, 8 columns, no missing values).
+It gives the start and end stops, the first and last bus and the interval of each route, including route Jwaseok 02 that serves the Innovation City.
+
+% ==================================================================
+\section{Selected dataset profile}
+
+Each row is one bus stop record from a local bus information system (BIS) linked to TAGO.
+The portal page says 206,022 rows, but the file we downloaded has 227,102 rows, so the page and the file differ.
+All rows were collected on 2026-11-09. The file covers 160 local government names and 50 BIS systems.
+Our area is managed by two systems. Gwangju BIS has 4,405 records and Naju BIS has 2,318 records (6,723 in total).
+Eight records refer to the KENTECH stop or its entrance. Three of them are shown below (names are romanized).
+
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{llrrrl}
+\toprule
+Stop number & Stop name & Latitude & Longitude & Short no. & Managing BIS \\
+\midrule
+KJB4488 & Hanguk Energy Gonggwa Daehakgyo & 35.009581 & 126.803125 & 6630 & Gwangju BIS \\
+NJB5138 & Hanguk Energy Gonggwa Daehak & 35.00945 & 126.803 & 6138 & Naju BIS \\
+NJB1907 & Hanguk Energy Gonggwa Daehak Ipgu & 35.01296 & 126.8005 & 2907 & Naju BIS \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% ==================================================================
+\section{Data quality}
+
+Only one column has missing values. The mobile short number is empty in 24,452 rows (10.77 percent).
+There are no exact duplicate rows, no repeated stop numbers and no coordinates outside Korea. However, 2,889 rows share exactly the same coordinates with another row.
+
+Filtering by city name is not safe. The names of Gwangju and Jeonnam were merged into one special city name,
+and a search for the word Gwangju or Naju returns 24,580 rows, including 1,373 rows from Gwangju city in Gyeonggi-do.
+We therefore filter by the managing BIS.
+
+The issue that matters most is that one physical stop is recorded twice, once by each system.
+Within 3 km of KENTECH, 94 of the 101 Gwangju BIS records have a Naju BIS record within 30 m (median gap 6.8 m),
+and 26 of these pairs have different names. The KENTECH stop itself is called Daehakgyo in one system and Daehak in the other.
+If we count records, the area looks to have twice as many stops as it really has. If we match by name, we miss the pairs.
+We will merge pairs closer than 30 m into one physical stop but keep both stop numbers, because the arrival API needs the number used by the system that runs the route.
+Direction also matters. 86.3 percent of stop names in the area have two or more records, usually one for each side of the road,
+and the two Gwangju BIS KENTECH records have different short numbers (6629 and 6630).
+
+The two systems also store coordinates with different precision (Naju BIS up to 5 decimal places, Gwangju BIS up to 8).
+In the route file the interval is written as hours and minutes, such as 0:08. A reader that takes the first number would read 84 of the 107 intervals as 0 minutes.
+
+% ==================================================================
+\section{Preliminary EDA}
+
+We measured the straight line distance from every Gwangju BIS and Naju BIS record to the KENTECH stop
+(the mean position of its four main records) and counted the records in each distance band.
+
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{lrrrr}
+\toprule
+Distance from the KENTECH stop & Gwangju BIS & Naju BIS & Total & Cumulative \\
+\midrule
+0 to 0.5 km & 4 & 8 & 12 & 12 \\
+0.5 to 1 km & 4 & 13 & 17 & 29 \\
+1 to 2 km & 39 & 78 & 117 & 146 \\
+2 to 3 km & 54 & 96 & 150 & 296 \\
+3 to 5 km & 46 & 140 & 186 & 482 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}
+\includegraphics[width=0.56\textwidth]{figures/stops_near_kentech.png}\\[0.1em]
+{\footnotesize Figure 1. Bus stop records within 3 km of the KENTECH stop. Triangles (Gwangju BIS) sit on top of circles (Naju BIS), which shows the double records.}
+\end{center}
+
+Observation 1. Only 29 stop records lie within 1 km of the KENTECH stop, and 267 more lie 1 to 3 km away, mostly to the north and west.
+At a walking speed of 4.8 km/h, a home 2 to 3 km away means about 25 to 38 minutes on foot, so the bus can matter for most homes.
+The nearest stop that is not the KENTECH stop itself (Sindo 1-gu) is about 0.27 km away, about 3 to 4 minutes on foot.
+
+Observation 2. The route file gives Jwaseok 02 an interval of 8 minutes from 05:40 to 23:59, much shorter than the 20 minutes we first assumed.
+Across all 107 routes the median interval is 19 minutes and 49.5 percent of routes run every 20 minutes or more.
+The file lists Jwaseok 02 as starting at the Innovation City, while the current route list ends it at the KENTECH stop,
+so the file seems older than the current service. The interval must be checked with real arrival records before we use it in the simulation.
+
+% ==================================================================
+\section{Analytical questions}
+
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.2cm} Y Y Y}
+\toprule
+Question & Fields & Operation & Use on the website \\
+\midrule
+1. Which stop is nearest to each of the five homes, and how long is the walk to it? & Stop number, name, latitude, longitude, managing BIS, home coordinates & Merge double records, distance calculation, filter by route and direction, sort & Shows where the user should board the bus \\
+2. How long is the gap between buses to KENTECH in the morning, and how long do we wait after missing one? & Route interval, first and last bus (now). Real arrival times from dataset B (Task 2) & Aggregation of intervals by hour, average and worst waiting time & Decides the missed bus case in the simulation \\
+3. For each home and departure time, is walking or taking the bus faster to Research Building 1? & Results of questions 1 and 2, walking route length, ride time between stops & Comparison of three arrival times (walk, bus, missed bus) & The main result after each simulated commute \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% ==================================================================
+\section{Service concept}
+
+Target users are graduate students and new staff who are choosing housing in Bitgaram-dong and will commute to KENTECH.
+One missed bus can change the whole morning, and map apps do not show how five homes compare or what happens after a missed bus.
+
+\begin{center}
+\small
+\begin{tabular}{c}
+User input. Choose one of five homes and a departure time\\
+$\downarrow$\\
+Data operation. Walking time to the nearest correct stop, next bus from interval data, ride time\\
+$\downarrow$\\
+Result. Arrival times for walking, taking the bus and missing the bus\\
+\end{tabular}
+\end{center}
+
+The result is shown as a playable 3D scene. The user moves a small character with the arrow keys or a joystick, and a clock shows the time.
+If the character reaches the stop before the bus, it rides the bus. Otherwise the user can wait or walk.
+Building shapes around the route are simplified for the scene and are not used in any calculation.
+
+Feasibility. Dataset A has the fields needed for stop locations, it has 296 records within 3 km of KENTECH, and it may be published with the source.
+The route file interval is too coarse and possibly old, so the service needs real arrival records.
+In Task 2 we will choose the five homes, merge double stop records, log TAGO arrivals for the KENTECH routes from 7 to 10 a.m. for at least one week,
+and measure walking route lengths with a map API. The first feature will be a table of arrival times by walking and by bus for a chosen home and departure time.
+The 3D scene will be added after this feature works.
+
+\vspace{0.2em}
+{\footnotesize Data sources. data.go.kr datasets 15067528 (file collected 2026-11-09) and 15038335, downloaded November 2026.
+Route list of Jwaseok 02 from \url{https://info.koreacharts.com}.}
+
+\end{document}
