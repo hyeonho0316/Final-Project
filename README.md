@@ -2,7 +2,9 @@
 
 Data Literacy Foundations, Final Project, Task 1 (Data Exploration and Service Proposal)
 
-Team: Kim Hyeonho (20260832), (add other members and student IDs)
+Team 1: Kim Hyeonho (20260832), Jang Junho (20260074), Roh Hyunjae (20260006), Geonu Kim (20260055)
+
+Repository: https://github.com/hyeonho0316/Final-Project
 
 ## What is in this repository
 
@@ -12,6 +14,8 @@ Team: Kim Hyeonho (20260832), (add other members and student IDs)
 | `data/` | Put the two CSV files here (see below) |
 | `figures/` | The notebook saves `stops_near_kentech.png` here |
 | `Task1_Report.tex`, `Task1_Report.pdf` | Task 1 report (Overleaf source and PDF) |
+| `tago/` | Task 2 script that logs real bus arrivals from the TAGO API |
+| `.github/workflows/` | Runs the TAGO logger every weekday morning on GitHub Actions |
 
 ## Datasets
 
@@ -21,6 +25,7 @@ Team: Kim Hyeonho (20260832), (add other members and student IDs)
    - License: free, no restriction on use (data.go.kr policy). Please keep the source.
 2. Gwangju city bus route information (KEPCO KDN)
    - URL: https://www.data.go.kr/data/15038335/fileData.do
+   - Note: this file was made before the Gwangju bus network change of 31 October 2026. Route Jwaseok 02 in the file was replaced by direct routes 1001 and 1002, so its 8 minute interval does not describe the current service.
    - One row is one route. Fields include route number, start and end stop, first and last bus, and interval.
    - License: free, no restriction on use (data.go.kr policy).
 
@@ -46,6 +51,20 @@ Main results (file collected 2026-11-09): 227,102 stop records, 6,723 in Gwangju
 
 The notebook reads both UTF-8 and CP949 (Korean Windows) encodings, and it finds columns by keyword, so small header changes on the portal should not break it.
 
-## Planned data (Task 2)
+## Task 2 data collection: TAGO bus arrivals
 
-Real bus arrival times will be collected from the TAGO bus arrival information API on data.go.kr. The API key must not be uploaded. Keep it in a local `.env` file.
+`tago/collect_arrivals.py` asks the TAGO bus arrival API (https://www.data.go.kr/data/15098530/openapi.do) which buses are coming to the KENTECH stops, and saves the answers.
+
+- Stops: `tago/stops.csv`, all eight records of the KENTECH stop and the KENTECH entrance stop. The same physical stop is listed in both Naju BIS and Gwangju BIS, and each system reports only its own routes (Naju BIS gives 700 and Shuttle 1, Gwangju BIS gives 1001 and 1002), so both systems are logged.
+- Time: weekdays 07:00 to 10:00 KST, every 150 seconds (about 580 API calls a day, capped at 800)
+- Gwangju BIS sometimes answers with error 99 (no free session). The script waits 3 seconds and tries once more, and every failed call is kept in the polls file.
+- Output: `data/tago/arrivals_YYYY-MM-DD.csv` (one row per predicted bus) and `data/tago/polls_YYYY-MM-DD.csv` (one row per API call, including errors)
+- Automatic run: `.github/workflows/collect_tago.yml` runs on GitHub Actions at 06:45 KST from Monday to Friday and commits the files.
+
+The API key is never uploaded. On your own computer it lives in `.env` (copy `.env.example`). On GitHub it is the repository secret `TAGO_KEY`.
+
+Run it on your own computer from the repository folder. It uses only the Python standard library.
+```
+python tago/collect_arrivals.py --check        # test the key and the stop IDs once
+python tago/collect_arrivals.py --minutes 5    # collect for 5 minutes now
+```

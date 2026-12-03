@@ -1,0 +1,53 @@
+name: Collect TAGO bus arrivals
+
+on:
+  schedule:
+    # 06:45 KST, Monday to Friday (cron uses UTC, so Sunday to Thursday 21:45)
+    - cron: "45 21 * * 0-4"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Test run length in minutes"
+        default: "3"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tago-collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Collect arrivals
+        env:
+          TAGO_KEY: ${{ secrets.TAGO_KEY }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python tago/collect_arrivals.py --minutes "${{ inputs.minutes }}" --interval 60
+          else
+            python tago/collect_arrivals.py --start 07:00 --end 10:00 --interval 150
+          fi
+
+      - name: Save results to the repository
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/tago || true
+          if git diff --cached --quiet; then
+            echo "Nothing new to save"
+            exit 0
+          fi
+          git commit -m "TAGO arrivals $(TZ=Asia/Seoul date +%F)"
+          git pull --rebase origin main
+          git push origin HEAD:main
