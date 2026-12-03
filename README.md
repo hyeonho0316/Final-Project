@@ -16,6 +16,9 @@ Repository: https://github.com/hyeonho0316/Final-Project
 | `Task1_Report.tex`, `Task1_Report.pdf` | Task 1 report (Overleaf source and PDF) |
 | `tago/` | Task 2 script that logs real bus arrivals from the TAGO API |
 | `.github/workflows/` | Runs the TAGO logger every weekday morning on GitHub Actions |
+| `web/` | 2D commute game (Next.js, TypeScript, Tailwind CSS) |
+| `scripts/` | Build the data files that the game reads |
+| `PRD.md` | Draft product requirements document |
 
 ## Datasets
 
@@ -68,3 +71,9 @@ Run it on your own computer from the repository folder. It uses only the Python 
 python tago/collect_arrivals.py --check        # test the key and the stop IDs once
 python tago/collect_arrivals.py --minutes 5    # collect for 5 minutes now
 ```
+
+## 2D game prototype
+
+A playable 2D prototype of the service is in `web/`. See `web/README.md` for how to run it, where the data comes from and how to deploy it on Vercel (set Root Directory to `web`).
+
+The prototype still uses the 8 minute interval of route Jwaseok 02 from the route file. As noted above, this does not describe the current service. It will be replaced with values from the TAGO logs.
