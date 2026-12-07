@@ -3,12 +3,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BOARD_RADIUS_M,
+  BUSES,
+  BUS_KMH,
+  BUS_PATH,
   DATA,
+  DWELL_SEC,
   GOAL_RADIUS_M,
   HOMES,
   KENTECH,
+  LAST,
   LINE,
   Point,
+  ROUTES,
+  ROUTE_DATA,
   STOP_POINTS,
   WALK_KMH,
   arriveAt,
@@ -22,6 +29,7 @@ import {
   secToHMS,
 } from "@/lib/sim";
 import { Background, renderBackground } from "@/lib/background";
+import { WalkMask, buildWalkMask, moveWithin } from "@/lib/walk";
 
 type Phase = "ready" | "walking" | "riding" | "done";
 
@@ -41,6 +49,9 @@ const FOLLOW_HALF_M = 700; // the follow camera shows 1.4 km x 1.4 km around the
 const FOLLOW_HALF_SMALL_M = 500; // closer on a phone, so that stop names do not overlap
 const DEPARTURES = ["07:00", "07:30", "08:00", "08:15", "08:30", "09:00", "09:30"];
 const SPEEDS = [30, 60, 120];
+// bus colour of each route; the bus the player rides is green
+const ROUTE_COLOR: Record<string, string> = { "1001": "#e11d48", "1002": "#7c3aed" };
+const routeColor = (ref: string) => ROUTE_COLOR[ref] ?? "#facc15";
 
 export default function CommuteGame() {
   const [homeKey, setHomeKey] = useState(HOMES[0].key);
@@ -52,7 +63,7 @@ export default function CommuteGame() {
 
   const home = HOMES.find((h) => h.key === homeKey)!;
   const t0 = hmToSec(depart);
-  const plan = useMemo(() => planFor(home.pos, t0), [home, t0]);
+  const plan = useMemo(() => planFor(home, t0), [home, t0]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const keys = useRef<Record<string, boolean>>({});
@@ -129,11 +140,15 @@ export default function CommuteGame() {
 
   // map background. The game still works without it if the file cannot be loaded.
   const background = useRef<Background | null>(null);
+  const walkMask = useRef<WalkMask | null>(null);
   useEffect(() => {
     fetch("/data/background.json")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((b: Background) => {
         background.current = b;
+        // roads and sidewalks only; bus stops, homes and KENTECH are joined to the nearest road
+        const spots = [KENTECH, ...HOMES.map((h) => h.pos), ...LINE.filter((l) => l.board).map((l) => l.pos)];
+        walkMask.current = buildWalkMask(b, ROUTE_DATA.walkLinks, spots);
       })
       .catch((e) => console.error("Map background could not be loaded", e));
   }, []);
@@ -164,9 +179,10 @@ export default function CommuteGame() {
           if (dx || dy) {
             const len = Math.hypot(dx, dy);
             const v = (WALK_KMH * 1000) / 3600;
+            const next = moveWithin(walkMask.current, g.pos, (dx / len) * v * dt, (dy / len) * v * dt);
             g.pos = {
-              x: Math.max(-VIEW_HALF_M, Math.min(VIEW_HALF_M, g.pos.x + (dx / len) * v * dt)),
-              y: Math.max(-VIEW_HALF_M, Math.min(VIEW_HALF_M, g.pos.y + (dy / len) * v * dt)),
+              x: Math.max(-VIEW_HALF_M, Math.min(VIEW_HALF_M, next.x)),
+              y: Math.max(-VIEW_HALF_M, Math.min(VIEW_HALF_M, next.y)),
             };
             const lastP = g.trail[g.trail.length - 1];
             if (!lastP || dist(lastP, g.pos) > 15) g.trail.push(g.pos);
@@ -174,10 +190,10 @@ export default function CommuteGame() {
 
           // boarding: a bus is standing at a stop the player is close to
           for (const b of busesOnRoad(g.t)) {
-            if (b.atStop !== null && b.atStop < LINE.length - 1 && dist(LINE[b.atStop].pos, g.pos) <= BOARD_RADIUS_M) {
+            if (b.atStop !== null && LINE[b.atStop].board && dist(LINE[b.atStop].pos, g.pos) <= BOARD_RADIUS_M) {
               g.phase = "riding";
               g.busK = b.k;
-              setToast(`${secToHM(g.t)} ${LINE[b.atStop].name} 정류장에서 버스에 탔어요!`);
+              setToast(`${secToHM(g.t)} ${LINE[b.atStop].name} 정류장에서 ${b.ref}번 버스에 탔어요!`);
               break;
             }
           }
@@ -194,11 +210,11 @@ export default function CommuteGame() {
           if (g.phase === "walking" && p && !g.missedNotified && g.t > p.board) {
             g.missedNotified = true;
             const kNext = nextBusAt(p.stopIndex, g.t);
-            const nextTxt = kNext === null ? "오늘 버스가 끝났어요" : `다음 버스는 ${secToHM(leaveAt(kNext, p.stopIndex))}`;
-            setToast(`계획했던 ${secToHM(p.board)} 버스를 놓쳤어요. ${nextTxt}. 기다릴까요, 걸어갈까요?`);
+            const nextTxt = kNext === null ? "오늘 버스가 끝났어요" : `다음 버스는 ${secToHM(leaveAt(kNext, p.stopIndex))} ${BUSES[kNext].ref}번`;
+            setToast(`계획했던 ${secToHM(p.board)} ${p.ref}번 버스를 놓쳤어요. ${nextTxt}. 기다릴까요, 걸어갈까요?`);
           }
         } else if (g.phase === "riding" && g.busK !== null) {
-          const end = LINE.length - 1;
+          const end = LAST;
           const b = busesOnRoad(g.t).find((x) => x.k === g.busK);
           if (b) g.pos = b.pos;
           if (g.t >= arriveAt(g.busK, end)) {
@@ -238,7 +254,7 @@ export default function CommuteGame() {
           <select className="rounded-md border border-slate-300 bg-transparent p-2 dark:border-slate-600" value={homeKey} onChange={(e) => setHomeKey(e.target.value)}>
             {HOMES.map((h, i) => (
               <option key={h.key} value={h.key} className="text-black">
-                {i + 1}. {h.label} ({h.stop.distKm.toFixed(2)} km)
+                {i + 1}. {h.label} (걷는 길 {(h.walkToKentech / 1000).toFixed(2)} km)
               </option>
             ))}
           </select>
@@ -283,19 +299,19 @@ export default function CommuteGame() {
                 <td className="py-1 pr-3">🚶 걷기만</td>
                 <td className="py-1 pr-3 font-mono">{secToHM(plan.walkOnly)}</td>
                 <td className="py-1 pr-3">{Math.round((plan.walkOnly - t0) / 60)}분</td>
-                <td className="py-1">직선거리 {(dist(home.pos, KENTECH) / 1000).toFixed(2)} km</td>
+                <td className="py-1">걷는 길 {(home.walkToKentech / 1000).toFixed(2)} km</td>
               </tr>
               <tr className="border-t border-slate-200 dark:border-slate-700">
                 <td className="py-1 pr-3">🚌 버스</td>
                 <td className="py-1 pr-3 font-mono">{plan.bus ? secToHM(plan.bus.arrive) : "-"}</td>
                 <td className="py-1 pr-3">{plan.bus ? `${Math.round((plan.bus.arrive - t0) / 60)}분` : "-"}</td>
-                <td className="py-1">{plan.bus ? `${LINE[plan.bus.stopIndex].name}에서 ${secToHM(plan.bus.board)} 탑승` : "탈 수 있는 버스 없음"}</td>
+                <td className="py-1">{plan.bus ? `${LINE[plan.bus.stopIndex].name}에서 ${secToHM(plan.bus.board)} ${plan.bus.ref}번 탑승` : "탈 수 있는 버스 없음"}</td>
               </tr>
               <tr className="border-t border-slate-200 dark:border-slate-700">
                 <td className="py-1 pr-3">😵 버스 놓침</td>
                 <td className="py-1 pr-3 font-mono">{plan.missed ? secToHM(plan.missed.arrive) : "-"}</td>
                 <td className="py-1 pr-3">{plan.missed ? `${Math.round((plan.missed.arrive - t0) / 60)}분` : "-"}</td>
-                <td className="py-1">{plan.missed ? `다음 버스 ${secToHM(plan.missed.board)} 탑승` : "-"}</td>
+                <td className="py-1">{plan.missed ? `다음 버스 ${secToHM(plan.missed.board)} ${plan.missed.ref}번 탑승` : "-"}</td>
               </tr>
             </tbody>
           </table>
@@ -311,11 +327,24 @@ export default function CommuteGame() {
           <span className="text-slate-500">{hud.info}</span>
         </div>
         <canvas ref={canvasRef} className="aspect-square w-full touch-none rounded-lg bg-slate-100 dark:bg-slate-800" />
-        <p className="mt-1 text-right text-xs text-slate-500">
+        <p className="mt-1 flex flex-wrap justify-between gap-x-3 text-xs text-slate-500">
+          <span className="flex gap-3">
+            {ROUTES.map((r) => (
+              <span key={r.ref} className="flex items-center gap-1">
+                <span className="inline-block h-2.5 w-4 rounded-sm" style={{ background: routeColor(r.ref) }} />
+                {r.ref}번
+              </span>
+            ))}
+            <span className="flex items-center gap-1">
+              <span className="inline-block h-2.5 w-4 rounded-sm bg-green-600" />내가 탄 버스
+            </span>
+          </span>
+          <span>
           배경 지도 ©{" "}
           <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
             OpenStreetMap contributors
           </a>
+          </span>
         </p>
         {toast && <p className="mt-2 rounded-md bg-amber-100 p-2 text-sm text-amber-900">{toast}</p>}
 
@@ -360,11 +389,16 @@ export default function CommuteGame() {
         <summary className="cursor-pointer font-semibold">데이터와 계산 방법</summary>
         <ul className="mt-2 list-disc space-y-1 pl-5">
           <li>정류장: {DATA.source.stops}. KENTECH 정류장 반경 {DATA.radiusKm} km 안의 광주BIS, 나주BIS 기록 {DATA.recordsWithinRadius}개를 30 m 이내 중복끼리 합쳐 {DATA.stops.length}개로 표시했어요.</li>
-          <li>배차 간격: {DATA.source.routes}의 {DATA.route.name} 값 {DATA.route.intervalMin}분, 첫차 {DATA.route.first}. {DATA.route.note}</li>
+          <li>
+            버스 노선: 2026년 10월 31일 좌석02가 1001번({ROUTES[0].from} 출발)과 1002번({ROUTES[1].from} 출발)으로 나뉘었어요. 혁신도시 안에서는 두 노선이 같은 길(한빛1교, 부영3단지, 한국에너지공과대학교입구)로 다닌다고 보고, OpenStreetMap에 있는 좌석02의 실제 도로 경로를 썼어요.
+          </li>
+          <li>
+            배차 간격: 위키백과 기준 {ROUTES.map((r) => `${r.ref}번 ${r.headwayRange}분`).join(", ")}이에요. 게임에서는 {ROUTES.map((r) => `${r.ref}번 ${r.headwayMin}분`).join(", ")} 간격으로 운행하고, 첫차 시각({ROUTES.map((r) => `${r.ref}번 ${r.first}`).join(", ")}에 지도 진입)은 가정이에요. TAGO 실측 기록으로 바꿀 예정이에요.
+          </li>
           <li>출발 지점: 아파트 이름이 붙은 실제 정류장 5곳이에요. 팀이 정할 아파트 5곳으로 바뀔 예정이에요.</li>
-          <li>버스 노선: 정류장 좌표는 실제지만, 순서는 데모용이에요. 좌석02의 실제 경로가 아니며 TAGO 데이터로 바꿀 예정이에요.</li>
-          <li>배경 지도: OpenStreetMap의 도로, 건물, 물, 녹지 모양이에요. 화면 장식이며 도착 시각 계산에는 쓰지 않아요. 지도에 등록되지 않은 건물은 보이지 않을 수 있어요.</li>
-          <li>걷기: 시속 {WALK_KMH} km, 직선거리 기준. 버스: 평균 시속 20 km와 정류장 정차 30초를 가정했어요.</li>
+          <li>배경 지도: OpenStreetMap의 도로, 건물, 물, 녹지 모양이에요. 지도에 등록되지 않은 건물은 보이지 않을 수 있어요.</li>
+          <li>걷는 길: OpenStreetMap의 도로와 보행로 위로만 걸을 수 있어요. 걷기 시간도 직선이 아니라 이 길을 따라 잰 최단 거리예요. 지도에 없는 지름길은 반영되지 않아요.</li>
+          <li>걷기: 시속 {WALK_KMH} km. 버스: 평균 시속 {BUS_KMH} km와 정류장 정차 {DWELL_SEC}초를 가정했어요.</li>
         </ul>
       </details>
     </div>
@@ -402,7 +436,8 @@ function nearInfo(g: Game): string {
   if (g.phase !== "walking") return "";
   let best = -1;
   let bestD = Infinity;
-  for (let i = 0; i < LINE.length - 1; i++) {
+  for (let i = 0; i < LAST; i++) {
+    if (!LINE[i].board) continue;
     const d = dist(LINE[i].pos, g.pos);
     if (d < bestD) {
       bestD = d;
@@ -411,7 +446,7 @@ function nearInfo(g: Game): string {
   }
   const k = nextBusAt(best, g.t);
   const toKentech = Math.round(dist(g.pos, KENTECH));
-  const next = k === null ? "버스 없음" : `${secToHM(leaveAt(k, best))} 출발`;
+  const next = k === null ? "버스 없음" : `${secToHM(leaveAt(k, best))} ${BUSES[k].ref}번`;
   return `가까운 정류장 ${LINE[best].name} ${Math.round(bestD)} m, 다음 버스 ${next} · KENTECH까지 ${toKentech} m`;
 }
 
@@ -494,19 +529,22 @@ function draw(canvas: HTMLCanvasElement | null, g: Game, homePos: Point, backgro
     ctx.fill();
   }
 
-  // bus line
+  // bus line along the road
   ctx.strokeStyle = "#2563eb";
-  ctx.lineWidth = 3;
+  ctx.globalAlpha = 0.75;
+  ctx.lineWidth = overview ? 3 : 4;
+  ctx.lineJoin = "round";
   ctx.beginPath();
-  LINE.forEach((l, i) => {
-    const q = toPx(l.pos);
+  BUS_PATH.forEach((p, i) => {
+    const q = toPx(p);
     if (i === 0) ctx.moveTo(q.x, q.y);
     else ctx.lineTo(q.x, q.y);
   });
   ctx.stroke();
+  ctx.globalAlpha = 1;
   ctx.font = "11px sans-serif";
-  LINE.forEach((l, i) => {
-    if (i === LINE.length - 1) return;
+  LINE.forEach((l) => {
+    if (!l.board) return;
     const q = toPx(l.pos);
     ctx.fillStyle = "#2563eb";
     ctx.beginPath();
@@ -549,13 +587,22 @@ function draw(canvas: HTMLCanvasElement | null, g: Game, homePos: Point, backgro
   // buses
   for (const b of busesOnRoad(g.t)) {
     const q = toPx(b.pos);
-    ctx.fillStyle = b.k === g.busK ? "#16a34a" : "#facc15";
-    ctx.strokeStyle = "#713f12";
+    const w = overview ? 18 : 30;
+    const h = overview ? 12 : 15;
+    ctx.fillStyle = b.k === g.busK ? "#16a34a" : routeColor(b.ref);
+    ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.roundRect(q.x - 9, q.y - 6, 18, 12, 3);
+    ctx.roundRect(q.x - w / 2, q.y - h / 2, w, h, 3);
     ctx.fill();
     ctx.stroke();
+    if (!overview) {
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 10px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(b.ref, q.x, q.y + 3.5);
+      ctx.textAlign = "start";
+    }
   }
 
   // player
@@ -607,12 +654,12 @@ function drawMinimap(ctx: CanvasRenderingContext2D, g: Game, background: Backgro
   ctx.strokeStyle = "#2563eb";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  for (const l of LINE) {
-    const q = toPx(l.pos);
+  for (const p of BUS_PATH) {
+    const q = toPx(p);
     ctx.lineTo(q.x, q.y);
   }
   ctx.stroke();
-  for (const b of busesOnRoad(g.t)) dot(b.pos, 2.5, "#facc15");
+  for (const b of busesOnRoad(g.t)) dot(b.pos, 2.5, b.k === g.busK ? "#16a34a" : routeColor(b.ref));
   const k = toPx(KENTECH);
   ctx.fillStyle = "#dc2626";
   star(ctx, k.x, k.y, 6);

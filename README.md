@@ -19,6 +19,7 @@ Repository: https://github.com/hyeonho0316/Final-Project
 | `web/` | 2D commute game (Next.js, TypeScript, Tailwind CSS) |
 | `scripts/` | Build the data files that the game reads |
 | `PRD.md` | Draft product requirements document |
+| `data_sources.csv` | Every data source used by the game, with URL, date and terms of use |
 
 ## Datasets
 
