@@ -1,0 +1,6 @@
+﻿구분,데이터,출처,URL,게임에서 쓰는 곳,기준,이용 조건
+실제 기록 데이터,전국 버스정류장 위치정보 (국토교통부),공공데이터포털 15067528,https://www.data.go.kr/data/15067528/fileData.do,"정류장 좌표와 이름, 출발지 5곳, KENTECH 위치","2026-11-09 수집, 227,102행","이용 제한 없음, 출처 표시"
+실제 기록 데이터,광주광역시 시내버스 노선정보 (한전KDN),공공데이터포털 15038335,https://www.data.go.kr/data/15038335/fileData.do,Task 1 분석에만 씀. 노선 개편 전 자료라 지금 게임 계산에는 쓰지 않음,107개 노선,이용 제한 없음
+실제 기록 데이터,TAGO 버스도착정보 API,공공데이터포털 15098530,https://www.data.go.kr/data/15098530/openapi.do,수집 스크립트만 있음. 아직 게임에 쓰지 않음,수집 기록 없음,"무료 인증키 필요, 호출 한도 있음"
+지도와 버스 경로,"도로, 보행로, 건물, 물, 녹지","OpenStreetMap, Overpass API로 받음",https://www.openstreetmap.org/,"배경 지도, 걸을 수 있는 길, 걷는 거리",2026-12-03,"ODbL 1.0 (https://www.openstreetmap.org/copyright), ""© OpenStreetMap contributors"" 표시 필수"
+지도와 버스 경로,"좌석02 노선 경로, KENTECH 방향",OpenStreetMap relation 19780269,https://www.openstreetmap.org/relation/19780269,1001번과 1002번이 달리는 도로와 정류장 순서,2026-12-07,ODbL 1.0
