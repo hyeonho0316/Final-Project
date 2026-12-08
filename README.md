@@ -67,14 +67,29 @@ The notebook reads both UTF-8 and CP949 (Korean Windows) encodings, and it finds
 
 The API key is never uploaded. On your own computer it lives in `.env` (copy `.env.example`). On GitHub it is the repository secret `TAGO_KEY`.
 
+| Key | Value |
+|---|---|
+| `TAGO_KEY` | (보안 때문에 업로드하지 않음 / not uploaded for security reasons) |
+
 Run it on your own computer from the repository folder. It uses only the Python standard library.
 ```
 python tago/collect_arrivals.py --check        # test the key and the stop IDs once
 python tago/collect_arrivals.py --minutes 5    # collect for 5 minutes now
+python tago/process_arrivals.py                # turn the logs into bus pass times and headways
+```
+
+`tago/process_arrivals.py` links the predictions of one route at one stop into buses (the API gives no vehicle number) and writes `data/tago/bus_passes.csv` (one row per bus that passed a stop) and `data/tago/headways.csv` (time between buses per route and stop).
+
+### Dummy data (not real)
+
+`data/tago/sample/` holds **made-up** files in the same format, so the code can be tried without a key. Every file name starts with `SAMPLE_`. They are made by `tago/make_sample_data.py` from the game's assumed timetable plus random noise. They are not observations and must not be reported as TAGO results.
+```
+python tago/make_sample_data.py
+python tago/process_arrivals.py --input "data/tago/sample/SAMPLE_arrivals_*.csv" --out-dir data/tago/sample --prefix SAMPLE_
 ```
 
 ## 2D game prototype
 
 A playable 2D prototype of the service is in `web/`. See `web/README.md` for how to run it, where the data comes from and how to deploy it on Vercel (set Root Directory to `web`).
 
-The prototype still uses the 8 minute interval of route Jwaseok 02 from the route file. As noted above, this does not describe the current service. It will be replaced with values from the TAGO logs.
+The game runs routes 1001 and 1002 on an assumed timetable (1001 about every 26 min, 1002 about every 25 min, from news and Wikipedia figures). It will be replaced with headways measured from the TAGO logs once real data is collected.

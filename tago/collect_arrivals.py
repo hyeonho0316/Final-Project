@@ -54,8 +54,10 @@ def load_key():
         for line in env_file.read_text(encoding="utf-8").splitlines():
             if line.strip().startswith("TAGO_KEY="):
                 key = line.split("=", 1)[1].strip().strip('"').strip("'")
-    if key == "":
-        sys.exit("No API key found. Add a line TAGO_KEY=... to the .env file.")
+    # .env.example holds only a note in brackets, never a real key
+    if key == "" or key.startswith("("):
+        sys.exit("No API key found. Add a line TAGO_KEY=... to the .env file "
+                 "(the key is not in the repository for security reasons).")
     # the portal also shows an already encoded key; decode it so it is not encoded twice
     return unquote(key)
 
